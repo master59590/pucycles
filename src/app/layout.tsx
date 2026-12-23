@@ -8,9 +8,9 @@ import { defaultSeo, getSiteUrl } from "@/lib/seo";
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   icons: {
-    icon: "/logoPucycles.png",
-    shortcut: "/logoPucycles.png",
-    apple: "/logoPucycles.png",
+    icon: "/favicon-192.png",
+    shortcut: "/favicon-192.png",
+    apple: "/favicon-192.png",
   },
   title: {
     default: defaultSeo.title,

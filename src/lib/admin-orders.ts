@@ -78,7 +78,8 @@ function getProof(row: OrderRow) {
   return Array.isArray(row.payment_proofs) ? row.payment_proofs[0] ?? null : row.payment_proofs;
 }
 
-export async function getAdminOrders(): Promise<AdminOrder[]> {
+export async function getAdminOrders(options?: { includeProofUrls?: boolean }): Promise<AdminOrder[]> {
+  const includeProofUrls = options?.includeProofUrls ?? true;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return [];
@@ -103,27 +104,32 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
 
   const rows = (rawData ?? []) as unknown as OrderRow[];
   const userIds = Array.from(new Set(rows.map((row) => row.user_id).filter(Boolean)));
+  const proofPaths = includeProofUrls
+    ? Array.from(new Set(rows.map((row) => getProof(row)?.storage_path).filter((path): path is string => Boolean(path))))
+    : [];
+
+  const [profilesResult, signedUrlsResult] = await Promise.all([
+    userIds.length > 0
+      ? supabase.from("profiles").select("id, email").in("id", userIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; email: string | null }> }),
+    proofPaths.length > 0
+      ? supabase.storage.from("payment-proofs").createSignedUrls(proofPaths, 10 * 60)
+      : Promise.resolve({ data: [] as Array<{ path: string | null; signedUrl: string }> }),
+  ]);
+
   const emailByUserId = new Map<string, string>();
-  if (userIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, email")
-      .in("id", userIds);
-    for (const profile of (profiles ?? []) as Array<{ id: string; email: string | null }>) {
-      if (profile.email) emailByUserId.set(profile.id, profile.email);
-    }
+  for (const profile of (profilesResult.data ?? []) as Array<{ id: string; email: string | null }>) {
+    if (profile.email) emailByUserId.set(profile.id, profile.email);
   }
 
-  return Promise.all(rows.map(async (row) => {
-    const proof = getProof(row);
-    let proofUrl: string | null = null;
+  const signedUrlByPath = new Map<string, string>();
+  for (const item of (signedUrlsResult.data ?? []) as Array<{ path: string | null; signedUrl: string }>) {
+    if (item.path && item.signedUrl) signedUrlByPath.set(item.path, item.signedUrl);
+  }
 
-    if (proof) {
-      const { data: signed } = await supabase.storage
-        .from("payment-proofs")
-        .createSignedUrl(proof.storage_path, 10 * 60);
-      proofUrl = signed?.signedUrl ?? null;
-    }
+  return rows.map((row) => {
+    const proof = getProof(row);
+    const proofUrl = proof ? (signedUrlByPath.get(proof.storage_path) ?? null) : null;
 
     return {
       id: row.id,
@@ -157,5 +163,5 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
       proofStatus: proof?.status ?? null,
       proofUrl,
     };
-  }));
+  });
 }

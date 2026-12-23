@@ -5,7 +5,7 @@ import { getAdminOrders } from "@/lib/admin-orders";
 import { getCatalogProducts } from "@/lib/catalog";
 
 export default async function AdminDashboard() {
-  const [products, orders] = await Promise.all([getCatalogProducts(), getAdminOrders()]);
+  const [products, orders] = await Promise.all([getCatalogProducts(), getAdminOrders({ includeProofUrls: false })]);
   const lowStock = products.filter((product) => product.stock <= 2).length;
   const count = (status: string) => orders.filter((order) => order.status === status).length;
   const today = new Intl.DateTimeFormat("th-TH", { dateStyle: "full", timeZone: "Asia/Bangkok" }).format(new Date());

@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 
 export type CustomerUser = {
@@ -6,7 +8,13 @@ export type CustomerUser = {
   name: string;
 };
 
-export async function getCustomerSession() {
+export const getCustomerSession = cache(async () => {
+  const cookieStore = await cookies();
+  const hasAuthCookie = cookieStore.getAll().some(
+    (cookie) => cookie.name.startsWith("sb-") && cookie.name.includes("-auth-token"),
+  );
+  if (!hasAuthCookie) return { user: null, isAdmin: false };
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -20,4 +28,4 @@ export async function getCustomerSession() {
     },
     isAdmin: false,
   };
-}
+});
