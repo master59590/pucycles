@@ -1,5 +1,5 @@
 export type Locale = "en" | "th";
-export type CountryCode = "TH" | "AT" | "AU" | "PH" | "AE" | "IN";
+export type CountryCode = string;
 export type CurrencyCode = "THB" | "EUR" | "AUD" | "PHP" | "AED" | "INR";
 export type ExchangeRates = Record<CurrencyCode, number>;
 

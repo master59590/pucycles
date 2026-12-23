@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Product } from "@/data/catalog";
+import { isValidCountryCode } from "@/data/commerce";
 import { createClient } from "@/lib/supabase/client";
 import { customerErrorMessage } from "@/lib/customer-error";
 import type { CartLine, CheckoutAddress, CountryCode, CurrencyCode, CustomerOrder, Locale, OrderStatus, PaymentInstructions, ShopPreferences } from "@/types/shop";
@@ -15,6 +16,7 @@ type ShopState = {
 
 type ShopContextValue = ShopState & {
   hydrated: boolean;
+  ordersLoaded: boolean;
   shopError: string;
   cartCount: number;
   products: Product[];
@@ -86,7 +88,7 @@ function parsePreferences(value: string | null): Pick<ShopState, "preferences" |
   try {
     const parsed = JSON.parse(value) as { locale?: Locale; countryCode?: CountryCode };
     const locale = parsed.locale === "en" ? "en" : "th";
-    const countryCode = ["TH", "AT", "AU", "PH", "AE", "IN"].includes(parsed.countryCode ?? "") ? parsed.countryCode as CountryCode : "TH";
+    const countryCode = isValidCountryCode(parsed.countryCode) ? parsed.countryCode.trim().toUpperCase() : "TH";
     return { preferences: { locale, countryCode }, setupComplete: true };
   } catch {
     return { preferences: initialState.preferences, setupComplete: true };
@@ -149,6 +151,7 @@ export function ShopProvider({ children, catalogProducts }: { children: React.Re
   const supabase = useMemo(() => createClient(), []);
   const [state, setState] = useState<ShopState>(initialState);
   const [hydrated, setHydrated] = useState(false);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
   const [shopError, setShopError] = useState("");
   const userIdRef = useRef<string | null>(null);
   const cartIdRef = useRef<string | null>(null);
@@ -217,6 +220,8 @@ export function ShopProvider({ children, catalogProducts }: { children: React.Re
         await Promise.all([loadCart(cartId), loadOrders()]);
       } catch (error) {
         if (active) setShopError(customerErrorMessage(error, preferenceState.preferences.locale));
+      } finally {
+        if (active) setOrdersLoaded(true);
       }
     };
     void hydrate();
@@ -247,6 +252,7 @@ export function ShopProvider({ children, catalogProducts }: { children: React.Re
   const value = useMemo<ShopContextValue>(() => ({
     ...state,
     hydrated,
+    ordersLoaded,
     shopError,
     products: catalogProducts,
     cartCount: state.cart.reduce((sum, line) => sum + line.quantity, 0),
@@ -356,7 +362,7 @@ export function ShopProvider({ children, catalogProducts }: { children: React.Re
       if (error) throw error;
       await loadOrders();
     },
-  }), [catalogProducts, hydrated, loadOrders, persistCartItem, shopError, state, supabase]);
+  }), [catalogProducts, hydrated, loadOrders, ordersLoaded, persistCartItem, shopError, state, supabase]);
 
   return <ShopContext.Provider value={value}>
     {children}

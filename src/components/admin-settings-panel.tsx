@@ -27,13 +27,13 @@ export function AdminSettingsPanel(props: Props) {
   const [carrierName, setCarrierName] = useState("");
   const [carrierUrl, setCarrierUrl] = useState("");
 
-  const run = async (key: string, action: () => Promise<void>, success: string) => {
+  const run = async (key: string, action: () => Promise<string | void>, success: string) => {
     setBusy(key);
     setMessage("");
     setError("");
     try {
-      await action();
-      setMessage(success);
+      const customMessage = await action();
+      setMessage(customMessage || success);
       router.refresh();
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "ไม่สามารถดำเนินการได้");
@@ -71,7 +71,7 @@ export function AdminSettingsPanel(props: Props) {
   const releaseExpired = () => void run("expiry", async () => {
     const { data, error: releaseError } = await createClient().rpc("admin_run_expired_reservations");
     if (releaseError) throw releaseError;
-    setMessage(`ตรวจสอบแล้ว ยกเลิกออเดอร์หมดอายุ ${Number(data ?? 0)} รายการ`);
+    return `ตรวจสอบแล้ว ยกเลิกออเดอร์หมดอายุ ${Number(data ?? 0)} รายการ`;
   }, "ตรวจสอบออเดอร์หมดอายุแล้ว");
 
   const signOutAll = async () => {

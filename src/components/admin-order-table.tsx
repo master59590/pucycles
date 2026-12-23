@@ -14,7 +14,7 @@ export function AdminOrderTable({ orders, limit }: { orders: AdminOrder[]; limit
           {rows.map((order) => (
             <tr key={order.id}>
               <td><strong>{order.orderNumber}</strong></td>
-              <td>{order.customer}</td>
+              <td>{order.customer}{order.customerEmail ? <><br /><small>{order.customerEmail}</small></> : null}</td>
               <td>{order.country}</td>
               <td>{order.totalThb === null ? "รอค่าจัดส่ง" : `THB ${order.totalThb.toLocaleString("th-TH")}`}</td>
               <td><span className={`admin-status ${order.status}`}>{adminOrderStatusCopy[order.status]}</span></td>

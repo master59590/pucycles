@@ -6,7 +6,7 @@ import { ArrowLeft, Check, CircleAlert, CircleDollarSign, Clock3, Copy, MapPin, 
 import { useEffect, useState } from "react";
 import { CustomerShell } from "@/components/customer-shell";
 import { useShop } from "@/components/shop-provider";
-import { formatMoney, orderStatusCopy } from "@/data/commerce";
+import { formatMoney, getCountry, orderStatusCopy } from "@/data/commerce";
 import { westernUnionPaymentDetails } from "@/data/payment";
 import type { CustomerUser } from "@/lib/auth/customer";
 import { customerErrorMessage } from "@/lib/customer-error";
@@ -34,7 +34,7 @@ const orderDetailCopy = {
     receiptSubmitted: "Receipt submitted", receiptReview: "The store will review it manually.", trackingKicker: "TRACKING", carrier: "Carrier",
     trackingPending: "Tracking number pending", copyTracking: "Copy tracking number", summary: "Summary", subtotal: "Subtotal", shipping: "Shipping",
     pending: "Pending", total: "Total", pendingQuote: "Pending quote", delivery: "Delivery", edit: "Edit",
-    name: "Name", address: "Address", saving: "Saving...", saveAddress: "Save address",
+    name: "Name", address: "Address", city: "City / State", postal: "Postal code", saving: "Saving...", saveAddress: "Save address",
   },
   th: {
     loading: "กำลังโหลดคำสั่งซื้อ...", notFound: "ไม่พบคำสั่งซื้อ", unavailable: "คำสั่งซื้อนี้ไม่พร้อมใช้งานสำหรับบัญชีนี้", back: "กลับไปคำสั่งซื้อ",
@@ -57,12 +57,12 @@ const orderDetailCopy = {
     receiptSubmitted: "ส่งใบเสร็จแล้ว", receiptReview: "ร้านค้าจะตรวจสอบหลักฐานด้วยตนเอง", trackingKicker: "ติดตามพัสดุ", carrier: "บริษัทขนส่ง",
     trackingPending: "รอเลขติดตามพัสดุ", copyTracking: "คัดลอกเลขติดตาม", summary: "สรุปยอด", subtotal: "ค่าสินค้า", shipping: "ค่าจัดส่ง",
     pending: "รอยืนยัน", total: "ยอดรวม", pendingQuote: "รอตรวจสอบค่าจัดส่ง", delivery: "ที่อยู่จัดส่ง", edit: "แก้ไข",
-    name: "ชื่อ", address: "ที่อยู่", saving: "กำลังบันทึก...", saveAddress: "บันทึกที่อยู่",
+    name: "ชื่อ", address: "ที่อยู่", city: "เมือง / จังหวัด", postal: "รหัสไปรษณีย์", saving: "กำลังบันทึก...", saveAddress: "บันทึกที่อยู่",
   },
 } as const;
 
 export function OrderDetail({ orderNumber, user, isAdmin }: { orderNumber: string; user: CustomerUser; isAdmin: boolean }) {
-  const { orders, preferences, hydrated, submitPayment, cancelOrder, updateOrderAddress, acceptShippingQuote, products } = useShop();
+  const { orders, preferences, hydrated, ordersLoaded, submitPayment, cancelOrder, updateOrderAddress, acceptShippingQuote, products } = useShop();
   const order = orders.find((item) => item.orderNumber === orderNumber);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
@@ -88,7 +88,7 @@ export function OrderDetail({ orderNumber, user, isAdmin }: { orderNumber: strin
     return () => window.clearTimeout(timer);
   }, [order?.status]);
 
-  if (!hydrated) {
+  if (!hydrated || !ordersLoaded) {
     return <CustomerShell user={user} isAdmin={isAdmin}><main className="shop-page"><div className="shop-loading">{t.loading}</div></main></CustomerShell>;
   }
   if (!order) {
@@ -250,8 +250,10 @@ export function OrderDetail({ orderNumber, user, isAdmin }: { orderNumber: strin
               <label>{t.name}<input maxLength={120} value={address.name} onChange={(event) => setAddress({ ...address, name: event.target.value })} /></label>
               <label>{t.phone}<input maxLength={40} value={address.phone} onChange={(event) => setAddress({ ...address, phone: event.target.value })} /></label>
               <label>{t.address}<textarea maxLength={500} value={address.address} onChange={(event) => setAddress({ ...address, address: event.target.value })} /></label>
+              <label>{t.city}<input maxLength={120} value={address.city} onChange={(event) => setAddress({ ...address, city: event.target.value })} /></label>
+              <label>{t.postal}<input maxLength={20} value={address.postalCode} onChange={(event) => setAddress({ ...address, postalCode: event.target.value })} /></label>
               <button className="shop-secondary-button" disabled={busy} onClick={saveAddress}><Save />{busy ? t.saving : t.saveAddress}</button>
-            </div> : <address><MapPin /><span><strong>{order.address.name}</strong>{order.address.address}<br />{order.address.city}, {order.address.postalCode}<br />{order.address.phone}</span></address>}
+            </div> : <address><MapPin /><span><strong>{order.address.name}</strong>{order.address.address}<br />{order.address.city}, {order.address.postalCode}<br />{preferences.locale === "th" ? getCountry(order.address.countryCode).nameTh : getCountry(order.address.countryCode).name}<br />{order.address.phone}</span></address>}
           </section>
         </aside>
       </div>

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Camera, CircleUserRound, ExternalLink, LogOut, MapPin, Menu, ShoppingBag, X } from "lucide-react";
 import { useState } from "react";
-import { countries, getCountry } from "@/data/commerce";
+import { getCountry } from "@/data/commerce";
 import type { CustomerUser } from "@/lib/auth/customer";
 import { useShop } from "@/components/shop-provider";
 

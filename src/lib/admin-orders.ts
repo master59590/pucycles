@@ -6,6 +6,7 @@ import type { CountryCode, CurrencyCode, OrderStatus } from "@/types/shop";
 
 type OrderRow = {
   id: string;
+  user_id: string;
   order_number: string;
   customer_name: string;
   customer_phone: string;
@@ -22,6 +23,7 @@ type OrderRow = {
   payment_method: "bank_transfer" | "western_union";
   shipping_company: string | null;
   tracking_number: string | null;
+  shipping_quote_accepted_at?: string | null;
   created_at: string;
   order_items: Array<{
     id: string;
@@ -43,6 +45,7 @@ export type AdminOrder = {
   id: string;
   orderNumber: string;
   customer: string;
+  customerEmail: string;
   phone: string;
   countryCode: CountryCode;
   country: string;
@@ -58,6 +61,7 @@ export type AdminOrder = {
   paymentMethod: "bank_transfer" | "western_union";
   shippingCompany: string | null;
   trackingNumber: string | null;
+  shippingQuoteAcceptedAt: string | null;
   createdAt: string;
   items: Array<{
     id: string;
@@ -79,14 +83,38 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return [];
 
-  const { data, error } = await supabase
+  const currentResult = await supabase
     .from("orders")
-    .select("id, order_number, customer_name, customer_phone, shipping_country, shipping_address, shipping_city, postal_code, currency, exchange_rate_from_thb, subtotal_thb, shipping_fee_thb, total_thb, status, payment_method, shipping_company, tracking_number, created_at, order_items(id, product_name_snapshot, sku_snapshot, quantity, unit_price_thb), payment_proofs(storage_path, status)")
+    .select("id, user_id, order_number, customer_name, customer_phone, shipping_country, shipping_address, shipping_city, postal_code, currency, exchange_rate_from_thb, subtotal_thb, shipping_fee_thb, total_thb, status, payment_method, shipping_company, tracking_number, shipping_quote_accepted_at, created_at, order_items(id, product_name_snapshot, sku_snapshot, quantity, unit_price_thb), payment_proofs(storage_path, status)")
     .order("created_at", { ascending: false });
 
-  if (error) throw new Error(`Could not load admin orders: ${error.message}`);
+  let rawData: unknown = currentResult.data;
+  let loadError = currentResult.error;
+  if (loadError?.message.includes("shipping_quote_accepted_at")) {
+    const legacyResult = await supabase
+      .from("orders")
+      .select("id, user_id, order_number, customer_name, customer_phone, shipping_country, shipping_address, shipping_city, postal_code, currency, exchange_rate_from_thb, subtotal_thb, shipping_fee_thb, total_thb, status, payment_method, shipping_company, tracking_number, created_at, order_items(id, product_name_snapshot, sku_snapshot, quantity, unit_price_thb), payment_proofs(storage_path, status)")
+      .order("created_at", { ascending: false });
+    rawData = legacyResult.data;
+    loadError = legacyResult.error;
+  }
 
-  return Promise.all(((data ?? []) as unknown as OrderRow[]).map(async (row) => {
+  if (loadError) throw new Error(`Could not load admin orders: ${loadError.message}`);
+
+  const rows = (rawData ?? []) as unknown as OrderRow[];
+  const userIds = Array.from(new Set(rows.map((row) => row.user_id).filter(Boolean)));
+  const emailByUserId = new Map<string, string>();
+  if (userIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, email")
+      .in("id", userIds);
+    for (const profile of (profiles ?? []) as Array<{ id: string; email: string | null }>) {
+      if (profile.email) emailByUserId.set(profile.id, profile.email);
+    }
+  }
+
+  return Promise.all(rows.map(async (row) => {
     const proof = getProof(row);
     let proofUrl: string | null = null;
 
@@ -101,6 +129,7 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
       id: row.id,
       orderNumber: row.order_number,
       customer: row.customer_name,
+      customerEmail: emailByUserId.get(row.user_id) ?? "",
       phone: row.customer_phone,
       countryCode: row.shipping_country,
       country: getCountry(row.shipping_country).name,
@@ -116,6 +145,7 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
       paymentMethod: row.payment_method,
       shippingCompany: row.shipping_company,
       trackingNumber: row.tracking_number,
+      shippingQuoteAcceptedAt: row.shipping_quote_accepted_at ?? null,
       createdAt: row.created_at,
       items: row.order_items.map((item) => ({
         id: item.id,

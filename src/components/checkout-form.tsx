@@ -20,10 +20,10 @@ const checkoutCopy = {
     phone: "Phone number", country: "Country", address: "Address", city: "City / State", postal: "Postal code",
     thaiMethod: "Thai bank transfer", internationalMethod: "International shipping quote",
     thaiFlow: "Your order will be reserved and bank transfer instructions shown next.",
-    internationalFlow: "Your order will be reserved. The store will confirm Thailand Post shipping before you pay by Western Union.",
+    internationalFlow: "No shipping fee is entered at checkout. Place your order first to reserve stock — the store will calculate Thailand Post shipping in THB and confirm your final total before you pay by Western Union.",
     creating: "Creating order...", placeOrder: "Place order", summary: "Order summary", items: "items", shipping: "Shipping",
-    pendingQuote: "Pending quote", total: "Total", confirmedLater: "Confirmed later",
-    currencyNote: "All prices and payment totals are in THB.",
+    pendingQuote: "Quoted by store (THB)", total: "Total", confirmedLater: "Confirmed after quote",
+    currencyNote: "All prices, shipping quotes, and payment totals are in THB (Thai Baht).",
   },
   th: {
     kicker: "ชำระเงินอย่างปลอดภัย", title: "ข้อมูลการจัดส่ง", signedIn: "เข้าสู่ระบบด้วย", addressTitle: "ที่อยู่จัดส่ง",
@@ -31,10 +31,10 @@ const checkoutCopy = {
     phone: "เบอร์โทรศัพท์", country: "ประเทศ", address: "ที่อยู่", city: "เมือง / จังหวัด", postal: "รหัสไปรษณีย์",
     thaiMethod: "โอนเงินผ่านธนาคารไทย", internationalMethod: "ตรวจสอบค่าจัดส่งต่างประเทศ",
     thaiFlow: "ระบบจะจองสินค้าและแสดงข้อมูลบัญชีธนาคารในขั้นตอนถัดไป",
-    internationalFlow: "ระบบจะจองสินค้า จากนั้นร้านจะตรวจสอบค่าจัดส่งไปรษณีย์ไทยก่อนเปิดให้ชำระผ่าน Western Union",
+    internationalFlow: "ไม่ต้องกรอกค่าจัดส่งเอง กดยืนยันคำสั่งซื้อเพื่อจองสินค้าก่อน จากนั้นร้านจะคำนวณค่าส่งไปรษณีย์ไทยเป็นเงินบาท (THB) และสรุปยอดให้ก่อนชำระผ่าน Western Union",
     creating: "กำลังสร้างคำสั่งซื้อ...", placeOrder: "ยืนยันคำสั่งซื้อ", summary: "สรุปคำสั่งซื้อ", items: "รายการ", shipping: "ค่าจัดส่ง",
-    pendingQuote: "รอตรวจสอบค่าจัดส่ง", total: "ยอดรวม", confirmedLater: "ยืนยันยอดภายหลัง",
-    currencyNote: "ราคาสินค้าและยอดชำระทั้งหมดเป็น THB",
+    pendingQuote: "รอร้านแจ้งค่าส่ง (THB)", total: "ยอดรวม", confirmedLater: "สรุปยอดหลังแจ้งค่าส่ง",
+    currencyNote: "ราคาสินค้า ค่าจัดส่ง และยอดชำระทั้งหมดเป็นเงินบาท (THB)",
   },
 } as const;
 
@@ -101,7 +101,7 @@ export function CheckoutForm({ user, isAdmin, savedAddress, thaiShippingFeeThb }
             <span>{preferences.locale === "th" ? <>ฉันตรวจสอบรุ่นรถที่รองรับแล้ว และยอมรับ <Link href="/policies" target="_blank">นโยบายการจัดส่ง การคืนสินค้า ความเป็นส่วนตัว และเงื่อนไขการขาย</Link></> : <>I have checked the motorcycle fitment and agree to the <Link href="/policies" target="_blank">shipping, return, privacy, and sale policies</Link>.</>}</span>
           </label>
           {submitError && <p className="field-error" role="alert">{submitError}</p>}
-          <button className="shop-primary-button" disabled={submitting || !acceptedTerms}>{submitting ? t.creating : <>{t.placeOrder} <ArrowRight /></>}</button>
+          <button type="submit" className="shop-primary-button" disabled={submitting || !acceptedTerms}>{submitting ? t.creating : <>{t.placeOrder} <ArrowRight /></>}</button>
         </form>
 
         <aside className="order-summary">
