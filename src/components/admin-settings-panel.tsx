@@ -1,11 +1,22 @@
 "use client";
 
-import { Clock3, Landmark, LogOut, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, Truck, WalletCards, X } from "lucide-react";
+import { BellRing, Clock3, Landmark, LogOut, Pencil, Plus, RefreshCw, Save, Send, ShieldCheck, Trash2, Truck, WalletCards, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ShippingCarrier } from "@/lib/admin-convenience-types";
 import type { PaymentSettings } from "@/lib/admin-operations";
 import { createClient } from "@/lib/supabase/client";
+
+type LineStatusProp = {
+  channelAccessTokenSet: boolean;
+  channelSecretSet: boolean;
+  targetIdSet: boolean;
+  targetCount: number;
+  webhookSecretSet: boolean;
+  serviceRoleKeySet: boolean;
+  canSendTest: boolean;
+  fullyConfigured: boolean;
+};
 
 type Props = {
   thaiShippingFeeThb: number;
@@ -14,6 +25,7 @@ type Props = {
   lastLoginAt: string | null;
   lastLoginUserAgent: string | null;
   carriers: ShippingCarrier[];
+  lineStatus: LineStatusProp;
 };
 
 export function AdminSettingsPanel(props: Props) {
@@ -73,6 +85,22 @@ export function AdminSettingsPanel(props: Props) {
     if (releaseError) throw releaseError;
     return `ตรวจสอบแล้ว ยกเลิกออเดอร์หมดอายุ ${Number(data ?? 0)} รายการ`;
   }, "ตรวจสอบออเดอร์หมดอายุแล้ว");
+
+  const sendLineTest = () => void run("line-test", async () => {
+    const response = await fetch("/api/admin/line-test", { method: "POST" });
+    const data = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || "ส่งข้อความทดสอบเข้า LINE ไม่สำเร็จ");
+    }
+    return data.message || "ส่งข้อความทดสอบเข้า LINE สำเร็จ";
+  }, "ส่งข้อความทดสอบเข้า LINE สำเร็จ");
+
+  const missingLineEnvs: string[] = [];
+  if (!props.lineStatus.channelAccessTokenSet) missingLineEnvs.push("LINE_CHANNEL_ACCESS_TOKEN");
+  if (!props.lineStatus.channelSecretSet) missingLineEnvs.push("LINE_CHANNEL_SECRET");
+  if (!props.lineStatus.targetIdSet) missingLineEnvs.push("LINE_ADMIN_TARGET_ID");
+  if (!props.lineStatus.webhookSecretSet) missingLineEnvs.push("SUPABASE_WEBHOOK_SECRET");
+  if (!props.lineStatus.serviceRoleKeySet) missingLineEnvs.push("SUPABASE_SERVICE_ROLE_KEY");
 
   const signOutAll = async () => {
     if (!window.confirm("ออกจากระบบ Admin ทุกอุปกรณ์หรือไม่?")) return;
@@ -162,6 +190,18 @@ export function AdminSettingsPanel(props: Props) {
           {!props.carriers.length && <p className="admin-empty-state">ยังไม่มีบริษัทขนส่ง</p>}
         </div>
       </form>
+
+      <div>
+        <div className="admin-setting-heading"><BellRing /><div><h2>แจ้งเตือนผ่าน LINE</h2><p>แจ้งเตือน 4 เหตุการณ์: ออเดอร์ใหม่, ต่างชาติยอมรับค่าส่ง, แนบสลิป, ยกเลิกออเดอร์</p></div></div>
+        <div className={`admin-system-status ${props.lineStatus.fullyConfigured ? "ready" : "warning"}`}>
+          <ShieldCheck />
+          <div>
+            <strong>{props.lineStatus.fullyConfigured ? `เชื่อมต่อ LINE พร้อมใช้งาน (${props.lineStatus.targetCount} ปลายทาง)` : "ยังตั้งค่า LINE Env ไม่ครบ"}</strong>
+            <span>{props.lineStatus.fullyConfigured ? "ส่งแจ้งเตือนอัตโนมัติทันทีเมื่อเกิดเหตุการณ์จาก Supabase Webhook" : `ยังขาด: ${missingLineEnvs.join(", ")}`}</span>
+          </div>
+        </div>
+        <button type="button" className="admin-secondary-button" disabled={Boolean(busy) || !props.lineStatus.canSendTest} onClick={sendLineTest}><Send />{busy === "line-test" ? "กำลังส่ง..." : "ส่งข้อความทดสอบเข้า LINE"}</button>
+      </div>
 
       <div>
         <div className="admin-setting-heading"><ShieldCheck /><div><h2>เซสชันผู้ดูแล</h2><p>ตรวจสอบและยกเลิกการเข้าสู่ระบบจากอุปกรณ์อื่น</p></div></div>

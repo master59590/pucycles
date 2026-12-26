@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import {
+  buildTestLineMessage,
+  getLineIntegrationStatus,
+  parseLineTargetIds,
+  sendLinePushMessage,
+} from "@/lib/line-notify";
+import { getSiteUrl } from "@/lib/seo";
+import { createClient } from "@/lib/supabase/server";
+
+export async function POST() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const adminEmail = process.env.ADMIN_LOGIN_EMAIL?.trim().toLowerCase();
+
+  if (!user || !adminEmail || user.app_metadata.provider !== "email" || user.email?.toLowerCase() !== adminEmail) {
+    return NextResponse.json({ error: "ไม่มีสิทธิ์ผู้ดูแลระบบ" }, { status: 401 });
+  }
+
+  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  if (profile?.role !== "admin") {
+    return NextResponse.json({ error: "ไม่มีสิทธิ์ผู้ดูแลระบบ" }, { status: 403 });
+  }
+
+  const status = getLineIntegrationStatus();
+  if (!status.canSendTest) {
+    const missing: string[] = [];
+    if (!status.channelAccessTokenSet) missing.push("LINE_CHANNEL_ACCESS_TOKEN");
+    if (!status.targetIdSet) missing.push("LINE_ADMIN_TARGET_ID");
+    return NextResponse.json(
+      { error: `ยังไม่ได้ตั้งค่าตัวแปรบนเซิร์ฟเวอร์: ${missing.join(", ")}` },
+      { status: 400 },
+    );
+  }
+
+  const targetIds = parseLineTargetIds();
+  const messages = buildTestLineMessage(getSiteUrl());
+
+  try {
+    await Promise.all(targetIds.map((targetId) => sendLinePushMessage(targetId, messages)));
+    return NextResponse.json({
+      ok: true,
+      message: `ส่งข้อความทดสอบเข้า LINE สำเร็จ (${targetIds.length} ปลายทาง)`,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "ส่งข้อความเข้า LINE ไม่สำเร็จ" },
+      { status: 502 },
+    );
+  }
+}
