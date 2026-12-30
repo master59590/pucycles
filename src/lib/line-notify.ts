@@ -48,7 +48,31 @@ export type LineOrderPayload = {
   cancelActorLabel?: string | null;
 };
 
-type LineMessage = Record<string, unknown>;
+export type LineMessage = Record<string, unknown>;
+
+export const LINE_REJECT_REASONS: Record<string, { label: string; reason: string }> = {
+  amount: {
+    label: "ยอดเงินไม่ตรงกับยอดสั่งซื้อ",
+    reason: "Amount does not match the order total / ยอดเงินไม่ตรงกับยอดคำสั่งซื้อ",
+  },
+  blurry: {
+    label: "รูปสลิปไม่ชัดหรือไม่ครบถ้วน",
+    reason: "Receipt image is unclear or incomplete / รูปสลิปไม่ชัดหรือไม่ครบถ้วน",
+  },
+  account: {
+    label: "บัญชีปลายทางไม่ถูกต้อง",
+    reason: "Recipient account details do not match / บัญชีปลายทางหรือผู้รับไม่ถูกต้อง",
+  },
+  not_received: {
+    label: "ยังไม่พบยอดเงินเข้าบัญชี",
+    reason: "Payment has not been received yet / ยังไม่พบยอดเงินเข้าบัญชี",
+  },
+};
+
+export function shortOrderCode(orderNumber: string): string {
+  const parts = orderNumber.trim().split("-");
+  return parts[parts.length - 1] || orderNumber;
+}
 
 export function isSupportedLineKind(kind: string): kind is LineNotificationKind {
   return (SUPPORTED_LINE_NOTIFICATION_KINDS as readonly string[]).includes(kind);
@@ -301,7 +325,27 @@ export function buildOrderLineMessages(
     ],
   });
 
-  if (kind === "shipping_quote_accepted") {
+  if (kind === "new_order" && !isThai) {
+    const code = shortOrderCode(order.orderNumber);
+    bodyContents.push({
+      type: "box",
+      layout: "vertical",
+      backgroundColor: "#FFF7ED",
+      cornerRadius: "md",
+      paddingAll: "10px",
+      margin: "md",
+      contents: [
+        {
+          type: "text",
+          text: `💬 แจ้งค่าส่งในแชทนี้ได้เลย พิมพ์:\nค่าส่ง ${code} 1450`,
+          size: "xs",
+          color: "#9A3412",
+          weight: "bold",
+          wrap: true,
+        },
+      ],
+    });
+  } else if (kind === "shipping_quote_accepted") {
     bodyContents.push({
       type: "text",
       text: "ลูกค้าตกลงค่าจัดส่งแล้ว และกำลังดำเนินการโอนเงินผ่าน Western Union",
@@ -322,7 +366,61 @@ export function buildOrderLineMessages(
   }
 
   const footerContents: Record<string, unknown>[] = [];
-  if (isValidActionUrl(adminOrderUrl)) {
+  if (kind === "payment_submitted") {
+    footerContents.push({
+      type: "box",
+      layout: "horizontal",
+      spacing: "sm",
+      contents: [
+        {
+          type: "button",
+          style: "primary",
+          color: "#15803D",
+          height: "sm",
+          action: {
+            type: "postback",
+            label: "✅ ยืนยันรับเงิน",
+            data: `action=confirm_ask&orderId=${order.id}`,
+          },
+        },
+        {
+          type: "button",
+          style: "primary",
+          color: "#B91C1C",
+          height: "sm",
+          action: {
+            type: "postback",
+            label: "❌ ปฏิเสธสลิป",
+            data: `action=reject_ask&orderId=${order.id}`,
+          },
+        },
+      ],
+    });
+    if (isValidHttpsUrl(order.proofUrl)) {
+      footerContents.push({
+        type: "button",
+        style: "secondary",
+        height: "sm",
+        action: {
+          type: "uri",
+          label: "เปิดดูรูปสลิปเต็ม",
+          uri: order.proofUrl,
+        },
+      });
+    }
+    if (isValidActionUrl(adminOrderUrl)) {
+      footerContents.push({
+        type: "button",
+        style: "link",
+        height: "sm",
+        action: {
+          type: "uri",
+          label: "เปิดจัดการในหน้าเว็บ",
+          uri: adminOrderUrl,
+        },
+      });
+    }
+  } else if (isValidActionUrl(adminOrderUrl)) {
     footerContents.push({
       type: "button",
       style: "primary",
@@ -332,18 +430,6 @@ export function buildOrderLineMessages(
         type: "uri",
         label: theme.cta,
         uri: adminOrderUrl,
-      },
-    });
-  }
-  if (kind === "payment_submitted" && isValidHttpsUrl(order.proofUrl)) {
-    footerContents.push({
-      type: "button",
-      style: "secondary",
-      height: "sm",
-      action: {
-        type: "uri",
-        label: "เปิดดูรูปสลิปเต็ม",
-        uri: order.proofUrl,
       },
     });
   }
@@ -477,6 +563,165 @@ export function buildTestLineMessage(siteUrl: string): LineMessage[] {
       type: "flex",
       altText: "ทดสอบการเชื่อมต่อระบบแจ้งเตือน LINE ของ PUCYCLES สำเร็จ",
       contents: bubble,
+    },
+  ];
+}
+
+export function buildConfirmPaymentAskMessage(order: {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  totalThb: number;
+  paymentMethod: "bank_transfer" | "western_union";
+}): LineMessage[] {
+  const paymentLabel = order.paymentMethod === "bank_transfer" ? "โอนผ่านธนาคารไทย" : "Western Union";
+  return [
+    {
+      type: "flex",
+      altText: `ยืนยันการรับเงินออเดอร์ ${order.orderNumber} ยอด ${formatThb(order.totalThb)} หรือไม่?`,
+      contents: {
+        type: "bubble",
+        header: {
+          type: "box",
+          layout: "vertical",
+          backgroundColor: "#15803D",
+          paddingAll: "14px",
+          spacing: "xs",
+          contents: [
+            { type: "text", text: "⚠️ ยืนยันการรับเงิน", color: "#FFFFFF", size: "xs", weight: "bold" },
+            { type: "text", text: safeText(order.orderNumber), color: "#FFFFFF", size: "md", weight: "bold", wrap: true },
+          ],
+        },
+        body: {
+          type: "box",
+          layout: "vertical",
+          spacing: "sm",
+          paddingAll: "16px",
+          contents: [
+            row("ลูกค้า", order.customerName, true),
+            row("ช่องทาง", paymentLabel),
+            row("ยอดรับเงิน", formatThb(order.totalThb), true),
+            {
+              type: "text",
+              text: "เมื่อกดยืนยัน ระบบจะเปลี่ยนสถานะเป็น \"ชำระเงินแล้ว\" และตัดสต็อกสินค้าทันที",
+              size: "xs",
+              color: "#6B7280",
+              margin: "md",
+              wrap: true,
+            },
+          ],
+        },
+        footer: {
+          type: "box",
+          layout: "horizontal",
+          spacing: "sm",
+          paddingAll: "12px",
+          contents: [
+            {
+              type: "button",
+              style: "secondary",
+              height: "sm",
+              action: {
+                type: "postback",
+                label: "ยกเลิก",
+                data: `action=cancel_prompt&orderId=${order.id}`,
+              },
+            },
+            {
+              type: "button",
+              style: "primary",
+              color: "#15803D",
+              height: "sm",
+              action: {
+                type: "postback",
+                label: "✅ ยืนยันเลย",
+                data: `action=confirm_do&orderId=${order.id}`,
+              },
+            },
+          ],
+        },
+      },
+    },
+  ];
+}
+
+export function buildRejectPaymentAskMessage(order: {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+}): LineMessage[] {
+  const code = shortOrderCode(order.orderNumber);
+  const reasonButtons = Object.entries(LINE_REJECT_REASONS).map(([key, item]) => ({
+    type: "button",
+    style: "secondary",
+    height: "sm",
+    action: {
+      type: "postback",
+      label: item.label,
+      data: `action=reject_do&orderId=${order.id}&reason=${key}`,
+    },
+  }));
+
+  return [
+    {
+      type: "flex",
+      altText: `เลือกเหตุผลปฏิเสธสลิปออเดอร์ ${order.orderNumber}`,
+      contents: {
+        type: "bubble",
+        header: {
+          type: "box",
+          layout: "vertical",
+          backgroundColor: "#B91C1C",
+          paddingAll: "14px",
+          spacing: "xs",
+          contents: [
+            { type: "text", text: "❌ ปฏิเสธหลักฐานการโอน", color: "#FFFFFF", size: "xs", weight: "bold" },
+            { type: "text", text: safeText(order.orderNumber), color: "#FFFFFF", size: "md", weight: "bold", wrap: true },
+          ],
+        },
+        body: {
+          type: "box",
+          layout: "vertical",
+          spacing: "sm",
+          paddingAll: "16px",
+          contents: [
+            row("ลูกค้า", order.customerName, true),
+            {
+              type: "text",
+              text: "กดเลือกเหตุผลด้านล่าง (ลูกค้าจะเห็นเหตุผลและแนบสลิปใหม่ได้):",
+              size: "xs",
+              color: "#374151",
+              wrap: true,
+            },
+            {
+              type: "text",
+              text: `หรือพิมพ์เหตุผลเอง: ปฏิเสธ ${code} โอนขาด 200 บาท`,
+              size: "xs",
+              color: "#6B7280",
+              wrap: true,
+            },
+          ],
+        },
+        footer: {
+          type: "box",
+          layout: "vertical",
+          spacing: "sm",
+          paddingAll: "12px",
+          contents: [
+            ...reasonButtons,
+            {
+              type: "button",
+              style: "link",
+              height: "sm",
+              action: {
+                type: "postback",
+                label: "ยกเลิก",
+                data: `action=cancel_prompt&orderId=${order.id}`,
+              },
+            },
+          ],
+        },
+      },
     },
   ];
 }
