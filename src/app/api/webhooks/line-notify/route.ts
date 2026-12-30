@@ -39,11 +39,11 @@ type DbOrderDetail = {
   total_thb: number | string | null;
   payment_method: "bank_transfer" | "western_union";
   order_items: Array<{
+    product_id: string | null;
     product_name_snapshot: string;
     sku_snapshot: string;
     quantity: number;
     unit_price_thb: number | string;
-    products: { weight_grams: number | null } | Array<{ weight_grams: number | null }> | null;
   }> | null;
   payment_proofs:
     | { storage_path: string; status: string }
@@ -61,10 +61,13 @@ function extractWebhookSecret(request: Request): string | null {
   return null;
 }
 
-function getWeightGrams(products: DbOrderDetail["order_items"] extends Array<infer T> | null ? T extends { products: infer P } ? P : never : never): number {
-  if (!products) return 0;
-  const product = Array.isArray(products) ? products[0] : products;
-  return Number(product?.weight_grams ?? 0) || 0;
+function getKeyPrefix(): string {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  if (!key) return "missing";
+  if (key.startsWith("sb_secret_")) return "sb_secret_";
+  if (key.startsWith("sb_publishable_")) return "sb_publishable_";
+  if (key.startsWith("eyJ")) return "jwt_eyJ";
+  return `other(len=${key.length})`;
 }
 
 function resolveCancelLabel(actorType: string | null | undefined, fallbackBody?: string): string {
@@ -113,6 +116,7 @@ export async function POST(request: Request) {
   const supabase = createAdminClient();
   const notificationId = record.id ?? null;
   let logRowId: string | null = null;
+  let logInsertError: string | null = null;
 
   // Idempotency guard via line_notification_logs
   if (notificationId) {
@@ -132,10 +136,8 @@ export async function POST(request: Request) {
       if (logError.code === "23505") {
         return NextResponse.json({ ok: true, skipped: true, reason: "already_processed" });
       }
-      // Continue gracefully if migration table doesn't exist yet
-      if (!logError.message.includes("line_notification_logs")) {
-        console.error("line_notification_logs insert error:", logError.message);
-      }
+      logInsertError = `${logError.code ?? ""}: ${logError.message}`;
+      console.error("line_notification_logs insert error:", logInsertError);
     } else if (insertedLog?.id) {
       logRowId = insertedLog.id as string;
     }
@@ -157,21 +159,39 @@ export async function POST(request: Request) {
     const { data: orderData, error: orderError } = await supabase
       .from("orders")
       .select(
-        "id, user_id, order_number, status, customer_name, customer_phone, shipping_country, shipping_city, postal_code, subtotal_thb, shipping_fee_thb, total_thb, payment_method, order_items(product_name_snapshot, sku_snapshot, quantity, unit_price_thb, products(weight_grams)), payment_proofs(storage_path, status)",
+        "id, user_id, order_number, status, customer_name, customer_phone, shipping_country, shipping_city, postal_code, subtotal_thb, shipping_fee_thb, total_thb, payment_method, order_items(product_id, product_name_snapshot, sku_snapshot, quantity, unit_price_thb), payment_proofs(storage_path, status)",
       )
       .eq("id", record.order_id)
-      .single();
+      .maybeSingle();
 
     if (orderError || !orderData) {
-      await updateLog("failed", orderError?.message ?? "Order not found");
-      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+      const detail = orderError
+        ? `${orderError.code ?? ""}: ${orderError.message}${orderError.details ? ` (${orderError.details})` : ""}`
+        : `No row returned for order_id=${record.order_id}`;
+      await updateLog("failed", detail);
+      return NextResponse.json(
+        {
+          error: "Order not found",
+          detail,
+          logInsertError,
+          keyPrefix: getKeyPrefix(),
+        },
+        { status: orderError ? 500 : 404 },
+      );
     }
 
     const row = orderData as unknown as DbOrderDetail;
     const proof = Array.isArray(row.payment_proofs) ? row.payment_proofs[0] ?? null : row.payment_proofs;
+    const orderItems = row.order_items ?? [];
+    const productIds = Array.from(
+      new Set(orderItems.map((item) => item.product_id).filter((id): id is string => Boolean(id))),
+    );
 
-    const [profileResult, cancelEventResult, signedProofResult] = await Promise.all([
+    const [profileResult, productsResult, cancelEventResult, signedProofResult] = await Promise.all([
       supabase.from("profiles").select("email").eq("id", row.user_id).maybeSingle(),
+      productIds.length > 0
+        ? supabase.from("products").select("id, weight_grams").in("id", productIds)
+        : Promise.resolve({ data: [] as Array<{ id: string; weight_grams: number | null }> }),
       kind === "cancelled"
         ? supabase
             .from("order_events")
@@ -187,12 +207,17 @@ export async function POST(request: Request) {
         : Promise.resolve({ data: null }),
     ]);
 
-    const items = (row.order_items ?? []).map((item) => ({
+    const weightByProductId = new Map<string, number>();
+    for (const product of (productsResult.data ?? []) as Array<{ id: string; weight_grams: number | null }>) {
+      weightByProductId.set(product.id, Number(product.weight_grams ?? 0) || 0);
+    }
+
+    const items = orderItems.map((item) => ({
       name: item.product_name_snapshot,
       sku: item.sku_snapshot,
       quantity: item.quantity,
       unitPriceThb: Number(item.unit_price_thb),
-      weightGrams: getWeightGrams(item.products),
+      weightGrams: item.product_id ? (weightByProductId.get(item.product_id) ?? 0) : 0,
     }));
 
     const totalWeightGrams = items.reduce((sum, item) => sum + item.weightGrams * item.quantity, 0);

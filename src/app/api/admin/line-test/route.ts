@@ -6,6 +6,7 @@ import {
   sendLinePushMessage,
 } from "@/lib/line-notify";
 import { getSiteUrl } from "@/lib/seo";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST() {
@@ -33,6 +34,41 @@ export async function POST() {
     );
   }
 
+  // Also verify SUPABASE_SERVICE_ROLE_KEY can read orders (same path as webhook)
+  if (status.serviceRoleKeySet) {
+    try {
+      const adminClient = createAdminClient();
+      const { data: checkOrders, error: checkError } = await adminClient
+        .from("orders")
+        .select("id")
+        .limit(1);
+      if (checkError) {
+        return NextResponse.json(
+          { error: `SUPABASE_SERVICE_ROLE_KEY อ่านข้อมูลไม่ได้: ${checkError.message}` },
+          { status: 500 },
+        );
+      }
+      if (!checkOrders || checkOrders.length === 0) {
+        // Check if orders actually exist via authenticated admin session
+        const { count } = await supabase.from("orders").select("id", { count: "exact", head: true });
+        if ((count ?? 0) > 0) {
+          return NextResponse.json(
+            {
+              error:
+                "SUPABASE_SERVICE_ROLE_KEY ไม่สามารถข้าม RLS ได้ (กรุณาตรวจสอบว่าใส่ Secret key sb_secret_... หรือ legacy service_role key ที่ถูกต้อง ไม่ใช่ publishable key)",
+            },
+            { status: 500 },
+          );
+        }
+      }
+    } catch (error) {
+      return NextResponse.json(
+        { error: `ตรวจ SUPABASE_SERVICE_ROLE_KEY ไม่ผ่าน: ${error instanceof Error ? error.message : String(error)}` },
+        { status: 500 },
+      );
+    }
+  }
+
   const targetIds = parseLineTargetIds();
   const messages = buildTestLineMessage(getSiteUrl());
 
@@ -40,7 +76,7 @@ export async function POST() {
     await Promise.all(targetIds.map((targetId) => sendLinePushMessage(targetId, messages)));
     return NextResponse.json({
       ok: true,
-      message: `ส่งข้อความทดสอบเข้า LINE สำเร็จ (${targetIds.length} ปลายทาง)`,
+      message: `ส่งข้อความทดสอบเข้า LINE สำเร็จ (${targetIds.length} ปลายทาง · ตรวจคีย์ Supabase ผ่านแล้ว)`,
     });
   } catch (error) {
     return NextResponse.json(
