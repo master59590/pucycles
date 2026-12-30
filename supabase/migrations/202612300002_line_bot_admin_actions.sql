@@ -59,6 +59,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   v_order public.orders%rowtype;
 begin
@@ -106,6 +107,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   v_order public.orders%rowtype;
   v_reason text := trim(coalesce(p_reason, ''));
@@ -155,6 +157,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   v_order public.orders%rowtype;
   v_was_update boolean;
@@ -163,11 +166,11 @@ begin
     raise exception 'Invalid shipping fee';
   end if;
 
-  select * into v_order
-  from public.orders
-  where id = p_order_id
-    and shipping_country <> 'TH'
-    and status in ('shipping_quote', 'waiting_payment')
+  select o.* into v_order
+  from public.orders o
+  where o.id = p_order_id
+    and o.shipping_country <> 'TH'
+    and o.status in ('shipping_quote', 'waiting_payment')
   for update;
 
   if not found then
@@ -177,14 +180,14 @@ begin
   v_was_update := (v_order.status = 'waiting_payment');
   perform pg_catalog.set_config('app.actor_type', 'admin', true);
 
-  update public.orders
+  update public.orders o
   set shipping_fee_thb = p_shipping_fee_thb,
-      total_thb = subtotal_thb + p_shipping_fee_thb,
+      total_thb = v_order.subtotal_thb + p_shipping_fee_thb,
       status = 'waiting_payment',
       shipping_quote_accepted_at = null,
       reservation_expires_at = now() + interval '3 days',
       updated_at = now()
-  where id = p_order_id;
+  where o.id = p_order_id;
 
   insert into public.order_events(order_id, event_type, title, detail, actor_type)
   values (
