@@ -35,6 +35,7 @@ export function AdminSettingsPanel(props: Props) {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [lineFeedback, setLineFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [carrierId, setCarrierId] = useState<number | null>(null);
   const [carrierName, setCarrierName] = useState("");
   const [carrierUrl, setCarrierUrl] = useState("");
@@ -86,14 +87,28 @@ export function AdminSettingsPanel(props: Props) {
     return `ตรวจสอบแล้ว ยกเลิกออเดอร์หมดอายุ ${Number(data ?? 0)} รายการ`;
   }, "ตรวจสอบออเดอร์หมดอายุแล้ว");
 
-  const sendLineTest = () => void run("line-test", async () => {
-    const response = await fetch("/api/admin/line-test", { method: "POST" });
-    const data = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
-    if (!response.ok || !data.ok) {
-      throw new Error(data.error || "ส่งข้อความทดสอบเข้า LINE ไม่สำเร็จ");
+  const sendLineTest = async () => {
+    setBusy("line-test");
+    setLineFeedback(null);
+    setMessage("");
+    setError("");
+    try {
+      const response = await fetch("/api/admin/line-test", { method: "POST" });
+      const data = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || "ส่งข้อความทดสอบเข้า LINE ไม่สำเร็จ");
+      }
+      const okText = data.message || "ส่งข้อความทดสอบเข้า LINE สำเร็จ";
+      setMessage(okText);
+      setLineFeedback({ kind: "success", text: okText });
+    } catch (actionError) {
+      const errText = actionError instanceof Error ? actionError.message : "ส่งข้อความทดสอบเข้า LINE ไม่สำเร็จ";
+      setError(errText);
+      setLineFeedback({ kind: "error", text: errText });
+    } finally {
+      setBusy("");
     }
-    return data.message || "ส่งข้อความทดสอบเข้า LINE สำเร็จ";
-  }, "ส่งข้อความทดสอบเข้า LINE สำเร็จ");
+  };
 
   const missingLineEnvs: string[] = [];
   if (!props.lineStatus.channelAccessTokenSet) missingLineEnvs.push("LINE_CHANNEL_ACCESS_TOKEN");
@@ -200,7 +215,8 @@ export function AdminSettingsPanel(props: Props) {
             <span>{props.lineStatus.fullyConfigured ? "ส่งแจ้งเตือนอัตโนมัติทันทีเมื่อเกิดเหตุการณ์จาก Supabase Webhook" : `ยังขาด: ${missingLineEnvs.join(", ")}`}</span>
           </div>
         </div>
-        <button type="button" className="admin-secondary-button" disabled={Boolean(busy) || !props.lineStatus.canSendTest} onClick={sendLineTest}><Send />{busy === "line-test" ? "กำลังส่ง..." : "ส่งข้อความทดสอบเข้า LINE"}</button>
+        <button type="button" className="admin-secondary-button" disabled={Boolean(busy) || !props.lineStatus.canSendTest} onClick={() => void sendLineTest()}><Send />{busy === "line-test" ? "กำลังส่ง..." : "ส่งข้อความทดสอบเข้า LINE"}</button>
+        {lineFeedback && <p className={`admin-action-message ${lineFeedback.kind}`} role={lineFeedback.kind === "error" ? "alert" : "status"}>{lineFeedback.text}</p>}
       </div>
 
       <div>

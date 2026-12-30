@@ -10,11 +10,27 @@ export function createAdminClient() {
     throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
   }
 
+  const isNewSecretKey = serviceRoleKey.startsWith("sb_secret_");
+
   return createSupabaseClient(url, serviceRoleKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
+    ...(isNewSecretKey
+      ? {
+          global: {
+            fetch: (input, init) => {
+              const headers = new Headers(init?.headers);
+              headers.set("apikey", serviceRoleKey);
+              if (headers.get("Authorization") === `Bearer ${serviceRoleKey}`) {
+                headers.delete("Authorization");
+              }
+              return fetch(input, { ...init, headers });
+            },
+          },
+        }
+      : {}),
   });
 }

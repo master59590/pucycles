@@ -36,6 +36,14 @@ export async function POST() {
 
   // Also verify SUPABASE_SERVICE_ROLE_KEY can read orders (same path as webhook)
   if (status.serviceRoleKeySet) {
+    const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+    const keyHint = rawKey.startsWith("sb_secret_")
+      ? "sb_secret_..."
+      : rawKey.startsWith("sb_publishable_")
+        ? "sb_publishable_... (ผิดตัว! ต้องใช้ Secret key)"
+        : rawKey.startsWith("eyJ")
+          ? "JWT (eyJ...)"
+          : `รูปแบบไม่รู้จัก (ยาว ${rawKey.length} ตัวอักษร)`;
     try {
       const adminClient = createAdminClient();
       const { data: checkOrders, error: checkError } = await adminClient
@@ -44,7 +52,7 @@ export async function POST() {
         .limit(1);
       if (checkError) {
         return NextResponse.json(
-          { error: `SUPABASE_SERVICE_ROLE_KEY อ่านข้อมูลไม่ได้: ${checkError.message}` },
+          { error: `SUPABASE_SERVICE_ROLE_KEY (${keyHint}) อ่านข้อมูลไม่ได้: ${checkError.message}` },
           { status: 500 },
         );
       }
@@ -54,8 +62,7 @@ export async function POST() {
         if ((count ?? 0) > 0) {
           return NextResponse.json(
             {
-              error:
-                "SUPABASE_SERVICE_ROLE_KEY ไม่สามารถข้าม RLS ได้ (กรุณาตรวจสอบว่าใส่ Secret key sb_secret_... หรือ legacy service_role key ที่ถูกต้อง ไม่ใช่ publishable key)",
+              error: `SUPABASE_SERVICE_ROLE_KEY (${keyHint}) ไม่สามารถข้าม RLS ได้ กรุณาตรวจสอบว่าใส่ Secret key (sb_secret_...) หรือ legacy service_role key ให้ถูกต้อง`,
             },
             { status: 500 },
           );
@@ -63,7 +70,7 @@ export async function POST() {
       }
     } catch (error) {
       return NextResponse.json(
-        { error: `ตรวจ SUPABASE_SERVICE_ROLE_KEY ไม่ผ่าน: ${error instanceof Error ? error.message : String(error)}` },
+        { error: `ตรวจ SUPABASE_SERVICE_ROLE_KEY (${keyHint}) ไม่ผ่าน: ${error instanceof Error ? error.message : String(error)}` },
         { status: 500 },
       );
     }
